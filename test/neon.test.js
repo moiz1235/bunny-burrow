@@ -7,31 +7,34 @@ const { WebSocket } = require("ws");
 const { launch } = require("../server");
 const rules = require("../public/neon-rules");
 
-const names = { u: "up", d: "down", l: "left", r: "right" };
+const names = { u: "up", d: "down", l: "left", r: "right", w: "wait" };
 const route = "uu uu uu uu ur dr ru ru ru rr uu uu rr rr rd ur ud rd rd ld lr lr ld lu dl dl du lu dl ul dl rd dd dd ll ll"
   .split(" ").map((pair) => [...pair].map((name) => names[name]));
 
-test("solo hints lead the rabbit safely through all three carrots and back home", () => {
-  let state = rules.startSolo();
-  for (let turns = 0; turns < 60 && !state.result; turns++) {
-    const suggestion = rules.hint(state);
-    assert(suggestion);
-    assert(!rules.preview(state).includes(suggestion.tile));
-    state = rules.resolve(state, [suggestion.move]);
-    assert.equal(state.rabbits.length, 1);
+test("solo hints lead the rabbit safely through both levels", () => {
+  for (const [levelId, level] of rules.levels.entries()) {
+    let state = rules.startSolo(0, levelId);
+    for (let turns = 0; turns < 90 && !state.result; turns++) {
+      const suggestion = rules.hint(state);
+      assert(suggestion);
+      assert(!rules.preview(state).includes(suggestion.tile));
+      state = rules.resolve(state, [suggestion.move]);
+      assert.equal(state.rabbits.length, 1);
+    }
+    assert.equal(state.result, "won");
+    assert.deepEqual(state.carried, [level.carrots.length]);
   }
-  assert.equal(state.result, "won");
-  assert.deepEqual(state.remaining, []);
 });
 
 test("the solo shortcut can be crossed before the gate timer runs out", () => {
   const open = ["right", "right", "right", "up", "up"].reduce(
     (state, move) => rules.resolve(state, [move]), rules.startSolo(),
   );
-  assert.deepEqual(open.rabbits, [rules.plate]);
+  const level = rules.levels[0];
+  assert.deepEqual(open.rabbits, [level.plate]);
   assert(open.gate);
   const crossed = ["up", "right", "right"].reduce((state, move) => rules.resolve(state, [move]), open);
-  assert.deepEqual(crossed.rabbits, [rules.door]);
+  assert.deepEqual(crossed.rabbits, [level.door]);
   assert(crossed.gate);
   assert(!rules.resolve(crossed, ["left"]).gate);
 });
@@ -44,6 +47,17 @@ test("co-op handoff keeps the selected rabbit and confirmed harvest", () => {
   assert.equal(solo.turn, coOp.turn);
   assert.deepEqual(solo.remaining, coOp.remaining);
   assert.equal(rules.resolve(solo, ["wait"]).turn, coOp.turn + 1);
+});
+
+test("a caught rabbit drops its entire carried stack on the board", () => {
+  const start = rules.start();
+  const tile = rules.preview(start).find((pos) => !rules.levels[0].homes.includes(pos) && pos !== start.remaining[2]);
+  const attempted = { ...start, rabbits: [tile, start.rabbits[1]], carried: [2, 0], remaining: [start.remaining[2]] };
+  const caught = rules.resolve(attempted, ["wait", "wait"]);
+  assert.deepEqual(caught.rabbits, [null, start.rabbits[1]]);
+  assert.deepEqual(caught.carried, [0, 0]);
+  assert.equal(caught.remaining.filter((pos) => pos === tile).length, 2);
+  assert.equal(caught.result, null);
 });
 
 test("a room resolves turns in sync, resumes its seats, and ends on solo handoff", { timeout: 10000 }, async (t) => {
@@ -79,16 +93,20 @@ test("a room resolves turns in sync, resumes its seats, and ends on solo handoff
   }
 
   const is = (type) => (message) => message.type === type;
-  const cyan = await player();
-  cyan.send({ type: "create" });
+  let cyan = await player();
+  cyan.send({ type: "create", name: "  Moon   Hopper  " });
   const session = await cyan.next(is("session"));
   assert.equal(session.seat, 0);
   assert.match(session.code, /^[A-Z2-9]{6}$/);
   let amber = await player();
-  amber.send({ type: "join", code: session.code });
+  amber.send({ type: "join", code: session.code, name: "Nova" });
   const partner = await amber.next(is("session"));
   assert.equal(partner.seat, 1);
-  await cyan.next((m) => m.type === "state" && m.connected.every(Boolean));
+  const joined = await cyan.next((m) => m.type === "state" && m.connected.every(Boolean));
+  assert.deepEqual(joined.names, ["Moon Hopper", "Nova"]);
+  amber.send({ type: "rename", name: "Nova Prime" });
+  const renamed = await cyan.next((m) => m.type === "state" && m.names[1] === "Nova Prime");
+  assert.deepEqual(renamed.names, ["Moon Hopper", "Nova Prime"]);
 
   let expected = rules.start();
   let crossed = false;
@@ -105,11 +123,12 @@ test("a room resolves turns in sync, resumes its seats, and ends on solo handoff
       const resumed = await amber.next((m) => m.type === "state" && m.connected.every(Boolean));
       assert.equal(resumed.state.turn, turn);
       assert.equal(resumed.ready[0], true);
+      assert.deepEqual(resumed.names, ["Moon Hopper", "Nova Prime"]);
     }
     amber.send({ type: "plan", round: 0, turn, action: moves[1] });
     expected = rules.resolve(expected, moves);
-    if (expected.rabbits.includes(rules.door)) {
-      assert(expected.rabbits.includes(rules.plate));
+    if (expected.rabbits.includes(rules.levels[0].door)) {
+      assert(expected.rabbits.includes(rules.levels[0].plate));
       crossed = true;
     }
     const advanced = (m) => m.type === "state" && m.state.turn === turn + 1;
@@ -126,6 +145,37 @@ test("a room resolves turns in sync, resumes its seats, and ends on solo handoff
   cyan.send({ type: "restart", round: 0 });
   const restarted = await amber.next((m) => m.type === "state" && m.round === 1);
   assert.equal(restarted.state.turn, 0);
-  amber.send({ type: "leave" });
-  assert.match((await cyan.next(is("ended"))).message, /finish the run in solo/);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  const recovery = "uu uu uu uu ur dr ru ru ru rr uu uu ur".split(" ");
+  for (const [turn, pair] of recovery.entries()) {
+    cyan.send({ type: "plan", round: 1, turn, action: names[pair[0]] });
+    amber.send({ type: "plan", round: 1, turn, action: names[pair[1]] });
+    const packet = await amber.next((m) => m.type === "state" && m.round === 1 && m.state.turn === turn + 1);
+    if (turn === recovery.length - 1) {
+      assert.equal(packet.state.rabbits[0], null);
+      assert.equal(packet.state.result, null);
+      assert.equal(packet.state.remaining.length, rules.levels[0].carrots.length);
+      assert.match(packet.state.message, /dropped 1 carrot/);
+    }
+  }
+  cyan.send({ type: "leave" });
+  await amber.next((m) => m.type === "state" && m.round === 1 && m.state.turn === 13 && !m.connected[0]);
+
+  const rescueRoute = "rruurrrddddddllulluuuuulldddldddll";
+  for (const [index, move] of [...rescueRoute].entries()) {
+    if (index % 18 === 0) await new Promise((resolve) => setTimeout(resolve, 1000));
+    amber.send({ type: "plan", round: 1, turn: 13 + index, action: names[move] });
+    expected = (await amber.next((m) => m.type === "state" && m.round === 1 && m.state.turn === 14 + index)).state;
+  }
+  assert.equal(expected.result, "won");
+  assert.deepEqual(expected.carried, [0, rules.levels[0].carrots.length]);
+  cyan = await player();
+  cyan.send({ type: "resume", code: session.code, token: session.token });
+  await cyan.next(is("session"));
+  amber.send({ type: "restart", round: 1, next: true });
+  const secondLevel = await cyan.next((m) => m.type === "state" && m.round === 2);
+  assert.equal(secondLevel.state.level, 1);
+  assert.deepEqual(secondLevel.state.rabbits, rules.levels[1].homes);
+  assert.equal(secondLevel.state.remaining.length, 5);
 });

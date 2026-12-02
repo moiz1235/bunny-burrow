@@ -1,11 +1,11 @@
 "use strict";
 
 const NeonView = (() => {
-  const { width, height, cells, plate, door, preview, carrots } = NeonRules;
+  const { preview } = NeonRules;
   const colors = [0x7fffe5, 0xffc36e];
-  const spot = (cell) => [cell % width - (width - 1) / 2, Math.floor(cell / width) - (height - 1) / 2];
 
-  function fallback(canvas) {
+  function fallback(canvas, level) {
+    const { width, height, cells } = level;
     const ctx = canvas.getContext("2d");
     const tile = 34;
     canvas.width = width * tile;
@@ -21,11 +21,16 @@ const NeonView = (() => {
           ctx.fillStyle = "#ff8a4aab";
           ctx.fillRect(x + 1, y + 1, tile - 3, tile - 3);
         }
-        const icon = state.remaining.includes(i) ? "🥕" : state.drones.some((d) => d.pos === i) ? "🦊" : kind === "p" ? "◇" : kind === "D" ? (state.gate ? "↔" : "▣") : "";
+        const carrotCount = state.remaining.filter((pos) => pos === i).length;
+        const icon = state.drones.some((d) => d.pos === i) ? "🦊" : carrotCount ? "🥕" : kind === "p" ? "◇" : kind === "D" ? (state.gate ? "↔" : "▣") : "";
         ctx.font = "18px system-ui";
         ctx.textAlign = "center";
         ctx.fillStyle = "#f0e5ff";
         ctx.fillText(icon, x + 16, y + 23);
+        if (carrotCount > 1) {
+          ctx.font = "bold 10px system-ui";
+          ctx.fillText(String(carrotCount), x + 27, y + 13);
+        }
       });
       if (hintTile !== null) {
         ctx.strokeStyle = "#fff29b";
@@ -33,6 +38,7 @@ const NeonView = (() => {
         ctx.strokeRect(hintTile % width * tile + 3, Math.floor(hintTile / width) * tile + 3, tile - 7, tile - 7);
       }
       state.rabbits.forEach((pos, i) => {
+        if (pos === null) return;
         const shared = state.rabbits.length === 2 && state.rabbits[0] === state.rabbits[1];
         const x = pos % width * tile + 17 + (shared ? (i - .5) * 10 : 0);
         const y = Math.floor(pos / width) * tile + 17;
@@ -51,7 +57,9 @@ const NeonView = (() => {
     return { update, cellAt };
   }
 
-  function three(canvas, onLost) {
+  function three(canvas, level, onLost) {
+    const { width, height, cells, plate, door, carrots } = level;
+    const spot = (cell) => [cell % width - (width - 1) / 2, Math.floor(cell / width) - (height - 1) / 2];
     const T = THREE;
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
@@ -64,7 +72,7 @@ const NeonView = (() => {
 
     const scene = new T.Scene();
     const camera = new T.OrthographicCamera(-7, 7, 5, -5, .1, 60);
-    const key = new T.DirectionalLight(0xc9dbff, 2.8);
+    const key = new T.DirectionalLight(width > 13 ? 0xbbdbff : 0xc9dbff, 2.8);
     key.position.set(-4, 10, 6);
     key.castShadow = true;
     key.shadow.mapSize.set(1536, 1536);
@@ -218,7 +226,7 @@ const NeonView = (() => {
       return unit;
     }
     const rabbits = [actor(false,0), actor(false,1)];
-    const drones = NeonRules.start().drones.map(() => actor(true,0));
+    const drones = level.dronesAt(0).map(() => actor(true,0));
     const cursor = ring(scene,mint,0,.085,0);
     const hintMarker = ring(scene,glow(0xffe264),0,.104,0);
     hintMarker.scale.setScalar(1.14);
@@ -230,7 +238,7 @@ const NeonView = (() => {
       for (let i=0;i<3;i++) part(carrot,leaf,brightLeaf,(i-1)*.053,.34,0,.045,.124,.036).rotation.z=(1-i)*.54;
       scene.add(carrot);
       const base = ring(scene,gold,x,.069,z);
-      return { cell, carrot, base };
+      return { carrot, base };
     });
     const scanners = Array.from({length: drones.length * 5}, () => cube(glow(0xff7837,.69),0,.068,0,.91,.014,.91,false));
     for (let i = 0; i < 95; i++) {
@@ -295,9 +303,9 @@ const NeonView = (() => {
       const inSync = state.rabbits[0] === state.rabbits[1];
       rabbits.forEach((rabbit,color)=>{
         const i = state.soloSeat === undefined ? color : state.soloSeat === color ? 0 : -1;
-        rabbit.visible = i >= 0;
+        rabbit.visible = i >= 0 && state.rabbits[i] !== null;
         if (!rabbit.visible) return;
-        const [x,z]=spot(state.rabbits[i]), [ox,oz]=spot(prev.rabbits[i]);
+        const [x,z]=spot(state.rabbits[i]), [ox,oz]=spot(prev.rabbits[i] ?? state.rabbits[i]);
         rabbit.position.set(ox+(x-ox)*p+(inSync?(i-.5)*.35:0),.06+(x!==ox||z!==oz?Math.sin(p*Math.PI)*.22:0),oz+(z-oz)*p);
         rabbit.rotation.y=angle[state.facing[i]];
       });
@@ -306,7 +314,7 @@ const NeonView = (() => {
         drone.position.set(ox+(x-ox)*p,.48+Math.sin(t*4+i)*.064,oz+(z-oz)*p);
         drone.rotation.y=angle[state.drones[i].facing];
       });
-      if (trackSeat === null) cursor.visible = false;
+      if (trackSeat === null || state.rabbits[trackSeat] === null) cursor.visible = false;
       else {
         cursor.visible = true;
         const color = state.soloSeat ?? trackSeat;
@@ -326,9 +334,20 @@ const NeonView = (() => {
       gate.position.y = .045 + (Number(prev.gate) * (1 - p) + Number(state.gate) * p) * 1.06;
       gateMarker.material = state.gate ? mint : violet;
       plateFace.material = state.gate ? mint : violet;
-      seeds.forEach(({cell,carrot,base})=>{
-        carrot.visible=base.visible=state.remaining.includes(cell);
-        carrot.position.y=.22+Math.sin(t*3+cell)*.07;
+      const seenCarrots = new Map();
+      seeds.forEach(({carrot,base},index)=>{
+        const cell = state.remaining[index];
+        carrot.visible = cell !== undefined;
+        base.visible = false;
+        if (!carrot.visible) return;
+        const [x,z] = spot(cell);
+        const stack = seenCarrots.get(cell) ?? 0;
+        seenCarrots.set(cell, stack + 1);
+        carrot.position.set(x + Math.sin(stack * 1.7) * .21,.22 + Math.sin(t*3+cell)*.07 + stack*.055,z + Math.sin(stack * 2.5)*.19);
+        if (!stack) {
+          base.visible = true;
+          base.position.set(x,.069,z);
+        }
         carrot.rotation.y=t*.9+cell;
       });
       renderer.shadowMap.needsUpdate=dirty || moving;
@@ -345,13 +364,29 @@ const NeonView = (() => {
       const x = Math.floor(hit.x+width/2), z = Math.floor(hit.z+height/2);
       return x>=0 && x<width && z>=0 && z<height ? z*width+x : -1;
     }
-    canvas.addEventListener("webglcontextlost",(event)=>{
+    function contextLost(event) {
       event.preventDefault();
       cancelAnimationFrame(animation);
       observer.disconnect();
       onLost();
-    },{ once:true });
-    return { update, cellAt, setActive(value) { active = value; resize = true; dirty = true; } };
+    }
+    canvas.addEventListener("webglcontextlost", contextLost, { once:true });
+
+    function dispose() {
+      cancelAnimationFrame(animation);
+      observer.disconnect();
+      canvas.removeEventListener("webglcontextlost", contextLost);
+      const geometries = new Set(), materials = new Set();
+      scene.traverse((object) => {
+        if (object.geometry) geometries.add(object.geometry);
+        if (object.material) materials.add(object.material);
+      });
+      geometries.forEach((geometry) => geometry.dispose());
+      materials.forEach((material) => material.dispose());
+      key.shadow.map?.dispose();
+      renderer.dispose();
+    }
+    return { update, cellAt, dispose, setActive(value) { active = value; resize = true; dirty = true; } };
   }
 
   return { three, fallback };

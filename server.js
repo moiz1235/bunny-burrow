@@ -66,14 +66,16 @@ function launch() {
   function publish(room) {
     const connected = room.players.map((player) => player?.socket?.readyState === WebSocket.OPEN);
     const ready = room.plans.map(Boolean);
+    const names = room.players.map((player) => player?.name ?? "");
     room.players.forEach((player, seat) => send(player?.socket, {
       type: "state", state: room.state, connected, ready, seat, code: room.code, round: room.round,
-      occupied: room.players.map(Boolean),
+      occupied: room.players.map(Boolean), names,
     }));
   }
 
   function resolveReadyTurn(room) {
-    if (!room.plans.every(Boolean) || !room.players.every((player) => player?.socket?.readyState === WebSocket.OPEN)) return;
+    if (room.state.result || !room.state.rabbits.every((pos, seat) => pos === null ||
+      (room.plans[seat] && room.players[seat]?.socket?.readyState === WebSocket.OPEN))) return;
     room.state = NeonRules.resolve(room.state, room.plans);
     room.plans = [null, null];
   }
@@ -143,17 +145,19 @@ function launch() {
           const code = roomCode();
           const opened = { code, players: [null, null], plans: [null, null], round: 0, state: NeonRules.start(), lastActive: now };
           rooms.set(code, opened);
-          attach(opened, 0, { token: randomUUID(), socket: null });
+          attach(opened, 0, { token: randomUUID(), socket: null, name: NeonRules.cleanName(msg.name) });
         } else if (msg.type === "join" || msg.type === "resume") {
           const joined = rooms.get(msg.code);
           if (!joined) return error("Room not found. Check the code or play solo.");
           if (msg.type === "resume") {
             const index = joined.players.findIndex((player) => player?.token === msg.token && player);
             if (index < 0) return error("This seat could not reconnect. Create a room or play solo.");
-            attach(joined, index, joined.players[index]);
+            const player = joined.players[index];
+            if (typeof msg.name === "string") player.name = NeonRules.cleanName(msg.name);
+            attach(joined, index, player);
           } else {
             if (joined.players[1]) return error("Both seats in this room are taken.");
-            attach(joined, 1, { token: randomUUID(), socket: null });
+            attach(joined, 1, { token: randomUUID(), socket: null, name: NeonRules.cleanName(msg.name) });
           }
         }
         return;
@@ -162,16 +166,24 @@ function launch() {
       if (room.players[seat].socket !== socket || rooms.get(room.code) !== room) return;
       room.lastActive = now;
       if (msg.type === "leave") {
+        if (room.state.rabbits[seat] === null) {
+          socket.close();
+          return;
+        }
         rooms.delete(room.code);
         room.players.forEach((player) => send(player?.socket, {
           type: "ended", message: "A rabbit left the room. You can finish the run in solo.",
         }));
+      } else if (msg.type === "rename" && typeof msg.name === "string") {
+        room.players[seat].name = NeonRules.cleanName(msg.name);
+        publish(room);
       } else if (msg.type === "restart" && room.state.result && msg.round === room.round) {
-        room.state = NeonRules.start();
+        const advance = msg.next === true && room.state.result === "won" && room.state.level + 1 < NeonRules.levels.length;
+        room.state = NeonRules.start(room.state.level + Number(advance));
         room.plans = [null, null];
         room.round++;
         publish(room);
-      } else if (msg.type === "plan" && !room.state.result && msg.round === room.round && msg.turn === room.state.turn &&
+      } else if (msg.type === "plan" && !room.state.result && room.state.rabbits[seat] !== null && msg.round === room.round && msg.turn === room.state.turn &&
         NeonRules.actions.includes(msg.action) && !room.plans[seat]) {
         room.plans[seat] = msg.action;
         resolveReadyTurn(room);

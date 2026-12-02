@@ -18,16 +18,26 @@ Open **Field guide** for the rules on sight, noise, and tunnels.
 
 ## Neon Harvest
 
-Neon Harvest is a stealth puzzle in an orbital greenhouse. Grab three carrots,
-stay off the two fox drones’ orange squares, and return to blue. Select **Hint** for guidance. In
-solo mode, the hint marks your next safe step with a yellow ring. The board
-header switches between 2D and 3D during a run.
+![Full Neon Harvest playthrough showing both levels in 2D and 3D side by side](docs/media/neon-harvest-full-game.gif)
+
+Neon Harvest starts in the Orbital Greenhouse with three carrots. Complete it
+to unlock Hydroponics Lab, a larger board with five carrots. Stay off the fox
+drones’ orange squares and return to blue with the harvest. Select **Hint** for
+guidance. In solo mode, the hint marks your next safe step with a yellow ring.
+The board header switches between 2D and 3D during a run.
+
+Use **Music** to turn on the original soundtrack in either game. In Neon Harvest,
+**Player name** sets an optional name for solo play and co-op rooms. Your browser
+remembers the name, and a co-op partner can see it while you share a room.
 
 - **Solo:** Control one rabbit. Each move advances the turn. Step on the purple
   switch, then cross before the gate closes.
 - **Co-op:** Create a room and share the six-character code. Each player locks
-  one move. The server resolves the turn once both moves are locked. One rabbit
-  holds the pressure plate while the other crosses the shortcut.
+  one move. The turn advances after every surviving rabbit locks in a move.
+  One rabbit holds the pressure plate while the other crosses the shortcut.
+  A caught rabbit drops its carrots and spectates. The survivor can pick them
+  up and finish the level. Both rabbits return for the next level if both
+  players are still connected.
 - **Lost connection:** Reconnect from the same tab or select **Continue solo**
   to finish locally with your rabbit and harvest from the last confirmed turn.
 
@@ -47,6 +57,9 @@ npm start
 
 Open `http://localhost:8080/neon.html` in two separate tabs to try co-op.
 On a shared deployment, both players open the same hosted game URL.
+
+For a guided opening, add `?demo=2d` or `?demo=3d` to the Neon Harvest URL and
+select **Watch demo**. Take over at any time or let the demo collect the first carrot.
 
 To run the container locally:
 

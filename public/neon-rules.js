@@ -1,140 +1,191 @@
 "use strict";
 
 const NeonRules = (() => {
-  const map = [
-    "#############",
-    "#..g.c..g.c.#",
-    "#.###.#.###.#",
-    "#g..g.#..g..#",
-    "#....gDg...g#",
-    "#.##p##.###.#",
-    "#..g..#..g..#",
-    "#AB...#..c..#",
-    "#############",
-  ];
-  const width = map[0].length;
-  const height = map.length;
-  const cells = map.join("");
-  const index = (x, z) => z * width + x;
   const directions = { up: [-1, 0], right: [0, 1], down: [1, 0], left: [0, -1] };
   const actions = [...Object.keys(directions), "wait"];
-  const homes = [cells.indexOf("A"), cells.indexOf("B")];
-  const plate = cells.indexOf("p");
-  const door = cells.indexOf("D");
   const gateDuration = 4;
-  const carrots = [...cells].flatMap((cell, pos) => cell === "c" ? [pos] : []);
-  const patrols = [
-    [[3,1], [4,1], [5,1], [5,2], [5,3], [5,4], [5,3], [5,2], [5,1], [4,1], [3,1], [2,1], [1,1], [2,1]],
-    [[11,5], [11,6], [11,7], [10,7], [9,7], [8,7], [7,7], [7,6], [7,5], [7,4], [7,3], [8,3], [9,3], [10,3], [11,3], [11,4]],
-  ].map((route) => route.map(([x, z]) => index(x, z)));
+  const definitions = [
+    {
+      name: "Orbital Greenhouse",
+      map: [
+        "#############",
+        "#..g.c..g.c.#",
+        "#.###.#.###.#",
+        "#g..g.#..g..#",
+        "#....gDg...g#",
+        "#.##p##.###.#",
+        "#..g..#..g..#",
+        "#AB...#..c..#",
+        "#############",
+      ],
+      patrols: [
+        [[3,1], [4,1], [5,1], [5,2], [5,3], [5,4], [5,3], [5,2], [5,1], [4,1], [3,1], [2,1], [1,1], [2,1]],
+        [[11,5], [11,6], [11,7], [10,7], [9,7], [8,7], [7,7], [7,6], [7,5], [7,4], [7,3], [8,3], [9,3], [10,3], [11,3], [11,4]],
+      ],
+    },
+    {
+      name: "Hydroponics Lab",
+      map: [
+        "#################",
+        "#..c.g...g.c...g#",
+        "#.###.#.#.###.#.#",
+        "#g..g.#...#...#.#",
+        "#..#..#g#g#.#...#",
+        "#..g.pD..g..#.c.#",
+        "#.###.#.###.#.#.#",
+        "#...g.#...#..g..#",
+        "#c#...#.g.#.###.#",
+        "#AB...g....c...g#",
+        "#################",
+      ],
+      patrols: [
+        [[1,1], [2,1], [3,1], [4,1], [5,1], [5,2], [5,3], [5,4], [5,3], [5,2], [5,1], [4,1], [3,1], [2,1]],
+        [[11,9], [12,9], [13,9], [14,9], [15,9], [15,8], [15,7], [14,7], [13,7], [12,7], [11,7], [11,8]],
+      ],
+    },
+  ];
 
-  function step(pos, action, gateOpen) {
-    if (!Object.hasOwn(directions, action)) return pos;
-    const [dz, dx] = directions[action];
-    const x = pos % width + dx;
-    const z = Math.floor(pos / width) + dz;
-    if (x < 0 || x >= width || z < 0 || z >= height) return pos;
-    const target = index(x, z);
-    if (cells[target] === "#" || target === door && !gateOpen) return pos;
-    return target;
-  }
+  const levels = definitions.map(({ name, map, patrols }) => {
+    const width = map[0].length;
+    const height = map.length;
+    const cells = map.join("");
+    const homes = [cells.indexOf("A"), cells.indexOf("B")];
+    const plate = cells.indexOf("p");
+    const door = cells.indexOf("D");
+    const carrots = [...cells].flatMap((cell, pos) => cell === "c" ? [pos] : []);
+    const patrolTiles = patrols.map((route) => route.map(([x, z]) => z * width + x));
 
-  function droneAt(patrol, turn) {
-    const pos = patrol[turn % patrol.length];
-    const next = patrol[(turn + 1) % patrol.length];
-    const facing = Object.keys(directions).find((direction) => step(pos, direction, false) === next);
-    return { pos, facing };
-  }
-
-  function vision(drone, gateOpen) {
-    const seen = [];
-    let pos = drone.pos;
-    for (let i = 0; i < 3; i++) {
-      const target = step(pos, drone.facing, gateOpen);
-      if (target === pos) break;
-      if (cells[target] !== "g" && !homes.includes(target)) seen.push(target);
-      pos = target;
+    function step(pos, action, gateOpen) {
+      if (pos === null || !Object.hasOwn(directions, action)) return pos;
+      const [dz, dx] = directions[action];
+      const x = pos % width + dx;
+      const z = Math.floor(pos / width) + dz;
+      if (x < 0 || x >= width || z < 0 || z >= height) return pos;
+      const target = z * width + x;
+      return cells[target] === "#" || target === door && !gateOpen ? pos : target;
     }
-    return seen;
-  }
 
-  function start() {
+    const droneRoutes = patrolTiles.map((route) => route.map((pos, phase) => ({
+      pos,
+      facing: Object.keys(directions).find((direction) => step(pos, direction, false) === route[(phase + 1) % route.length]),
+    })));
+    const dronesAt = (turn) => droneRoutes.map((route) => route[turn % route.length]);
+
+    function vision(drone, gate) {
+      const seen = [drone.pos];
+      let pos = drone.pos;
+      for (let i = 0; i < 3; i++) {
+        const target = step(pos, drone.facing, gate);
+        if (target === pos) break;
+        if (cells[target] !== "g" && !homes.includes(target)) seen.push(target);
+        pos = target;
+      }
+      return seen;
+    }
+
+    const scans = new Map();
+    const phaseKey = (turn) => droneRoutes.map((route) => turn % route.length).join("/");
+    function dangerAt(turn, gate) {
+      const key = phaseKey(turn) + ":" + Number(gate);
+      if (!scans.has(key)) {
+        const prior = dronesAt(turn - 1).map((drone) => drone.pos);
+        const next = dronesAt(turn).flatMap((drone) => vision(drone, gate));
+        scans.set(key, [...new Set([...prior, ...next])]);
+      }
+      return scans.get(key);
+    }
+
+    return { name, map, width, height, cells, homes, plate, door, carrots, step, dronesAt, dangerAt, phaseKey };
+  });
+
+  function start(levelId = 0) {
+    const level = levels[levelId];
     return {
-      turn: 0, rabbits: [...homes], facing: ["up", "up"],
-      drones: patrols.map((patrol) => droneAt(patrol, 0)),
-      remaining: [...carrots], gate: false, result: null, caught: null,
+      level: levelId, turn: 0, rabbits: [...level.homes], facing: ["up", "up"], carried: [0, 0],
+      drones: level.dronesAt(0), remaining: [...level.carrots], gate: false, result: null,
       message: "Use Hint if you’re unsure where to go.",
     };
   }
 
-  function startSolo(seat = 0) {
-    return toSolo(start(), seat);
+  function startSolo(seat = 0, levelId = 0) {
+    return toSolo(start(levelId), seat);
   }
 
   function toSolo(state, seat) {
     if (state.rabbits.length === 1) return state;
-    const escaped = !state.remaining.length && homes.includes(state.rabbits[seat]);
-    const caught = state.result === "caught" && state.caught === seat;
+    if (state.rabbits[seat] === null) return startSolo(seat, state.level);
+    const escaped = !state.remaining.length && levels[state.level].homes.includes(state.rabbits[seat]);
     return {
       ...state, rabbits: [state.rabbits[seat]], facing: [state.facing[seat]], soloSeat: seat,
-      gateTicks: state.gate ? gateDuration : 0,
-      result: caught ? "caught" : escaped ? "won" : null,
-      caught: caught ? 0 : null,
-      message: caught ? state.message : escaped ? "You made it back with the harvest." : "Use Hint if you’re unsure where to go.",
+      carried: [state.carried.reduce((sum, count) => sum + count, 0)], gateTicks: state.gate ? gateDuration : 0,
+      result: escaped ? "won" : null,
+      message: escaped ? "You made it back with the harvest." : "Use Hint if you’re unsure where to go.",
     };
   }
 
-  function nextDrones(state) {
-    return patrols.map((patrol) => droneAt(patrol, state.turn + 1));
-  }
-
-  function sweep(drones, gateOpen) {
-    return [...new Set(drones.flatMap((drone) => [drone.pos, ...vision(drone, gateOpen)]))];
-  }
-
   function resolve(state, plan) {
-    if (state.result || plan.length !== state.rabbits.length || !plan.every((move) => actions.includes(move))) return state;
+    if (state.result || plan.length !== state.rabbits.length || !plan.every((move, i) => state.rabbits[i] === null || actions.includes(move))) return state;
+    const level = levels[state.level];
     const solo = state.rabbits.length === 1;
-    // A rabbit arriving on the plate holds the gate open during this turn.
-    const projected = state.rabbits.map((pos, i) => step(pos, plan[i], true));
-    const onPlate = projected.includes(plate);
+    const projected = state.rabbits.map((pos, i) => level.step(pos, plan[i], true));
+    const onPlate = projected.includes(level.plate);
     const gateTicks = onPlate ? gateDuration : Math.max(0, (state.gateTicks ?? 0) - 1);
-    const inDoorway = state.rabbits[0] === door && projected[0] === door;
+    const inDoorway = state.rabbits[0] === level.door && projected[0] === level.door;
     const gate = solo ? gateTicks > 0 || inDoorway : onPlate;
-    const rabbits = state.rabbits.map((pos, i) => step(pos, plan[i], gate));
+    const rabbits = state.rabbits.map((pos, i) => level.step(pos, plan[i], gate));
     const turn = state.turn + 1;
-    const drones = nextDrones(state);
-    const remaining = state.remaining.filter((pos) => !rabbits.includes(pos));
-    const danger = new Set([...state.drones.map((d) => d.pos), ...sweep(drones, gate)]);
-    const caught = rabbits.findIndex((pos) => danger.has(pos));
-    const won = !remaining.length && rabbits.every((pos) => homes.includes(pos));
-    let message = remaining.length ? "Stay off the orange tiles." : "Take the carrots back to blue.";
-    if (plan.some((move, i) => move !== "wait" && rabbits[i] === state.rabbits[i])) message = "That way is blocked.";
-    if (gate !== state.gate) {
-      message = gate ? (solo ? "Shortcut open. Cross before the timer runs out." : "The shortcut is open. Your partner can cross.")
-        : "The shortcut closed.";
+    const danger = level.dangerAt(turn, gate);
+    const carried = [...state.carried];
+    const remaining = [];
+    const caught = rabbits.flatMap((pos, seat) => pos !== null && danger.includes(pos) ? [seat] : []);
+    const dropped = [];
+    for (const seat of caught) {
+      for (let count = 0; count < carried[seat]; count++) dropped.push(rabbits[seat]);
+      rabbits[seat] = null;
+      carried[seat] = 0;
     }
-    if (remaining.length < state.remaining.length) message = remaining.length ? "Carrot secured." : "Harvest secured. Head to the airlock.";
-    if (won) message = solo ? "You made it back with the harvest." : "Both rabbits made it back with the harvest.";
-    if (caught >= 0) message = `${(state.soloSeat ?? caught) === 0 ? "Cyan" : "Amber"} was spotted by a fox drone.`;
+    for (const carrot of state.remaining) {
+      const seat = rabbits.indexOf(carrot);
+      if (seat === -1) remaining.push(carrot);
+      else carried[seat]++;
+    }
+    remaining.push(...dropped);
+    const survivors = rabbits.filter((pos) => pos !== null);
+    const won = !remaining.length && survivors.length > 0 && survivors.every((pos) => level.homes.includes(pos));
+    let message = remaining.length ? "Stay off the orange tiles." : "Take the carrots back to blue.";
+    if (plan.some((move, i) => rabbits[i] !== null && move !== "wait" && rabbits[i] === state.rabbits[i])) message = "That way is blocked.";
+    if (gate !== state.gate) message = gate ? (solo ? "Shortcut open. Cross before the timer runs out." : "The shortcut is open. Your partner can cross.") : "The shortcut closed.";
+    if (remaining.length < state.remaining.length) message = remaining.length ? "Carrot secured." : "Harvest secured. Head back to blue.";
+    if (caught.length) {
+      const caughtName = (state.soloSeat ?? caught[0]) === 0 ? "Cyan" : "Amber";
+      message = !survivors.length
+        ? (solo ? "A fox drone caught you." : "The drones caught your team.")
+        : dropped.length ? `${caughtName} was caught and dropped ${dropped.length} ${dropped.length === 1 ? "carrot" : "carrots"}. You can pick them up.`
+          : `${caughtName} was caught. The other rabbit can still finish.`;
+    }
+    if (won) message = solo || survivors.length === 1 ? "You made it back with the harvest." : "Both rabbits made it back with the harvest.";
 
     return {
-      turn, rabbits, drones, remaining, gate, message,
-      facing: plan.map((move, i) => move === "wait" ? state.facing[i] : move),
-      result: caught >= 0 ? "caught" : won ? "won" : null,
-      caught: caught < 0 ? null : caught,
+      level: state.level, turn, rabbits, drones: level.dronesAt(turn), remaining, carried, gate, message,
+      facing: plan.map((move, i) => move === "wait" || !move ? state.facing[i] : move),
+      result: !survivors.length ? "caught" : won ? "won" : null,
       ...(solo ? { soloSeat: state.soloSeat, gateTicks } : {}),
     };
   }
 
-  const preview = (state) => [...new Set([...state.drones.map((drone) => drone.pos), ...sweep(nextDrones(state), state.gate)])];
+  const preview = (state) => levels[state.level].dangerAt(state.turn + 1, state.gate);
+
+  function cleanName(value) {
+    if (typeof value !== "string") return "";
+    const clean = value.replace(/[\s\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+    return Array.from(clean).slice(0, 20).join("").trim();
+  }
 
   function hint(state) {
     if (state.rabbits.length !== 1 || state.result) return null;
+    const level = levels[state.level];
     const queue = [{ state, first: null }];
-    const keyFor = (entry) => [
-      ...patrols.map((patrol) => entry.turn % patrol.length), entry.rabbits[0], entry.remaining.join("/"), entry.gateTicks,
-    ].join(":");
+    const keyFor = (entry) => [level.phaseKey(entry.turn), entry.rabbits[0], entry.remaining.join("/"), entry.gateTicks].join(":");
     const visited = new Set([keyFor(state)]);
     for (const entry of queue) {
       if (entry.state.result === "won") {
@@ -153,7 +204,7 @@ const NeonRules = (() => {
     return null;
   }
 
-  return { map, width, height, cells, directions, actions, homes, plate, door, carrots, start, startSolo, toSolo, step, preview, resolve, hint };
+  return { levels, directions, actions, start, startSolo, toSolo, preview, resolve, hint, cleanName };
 })();
 
 if (typeof module === "object") module.exports = NeonRules;

@@ -4,7 +4,9 @@
   const rules = NeonRules;
   const el = (id) => document.getElementById(id);
   const lobby = el("lobby");
+  const profile = el("profile");
   const seats = [el("seat-a"), el("seat-b")];
+  const nameLabels = [el("name-a"), el("name-b")];
   const plans = [el("plan-a"), el("plan-b")];
   const controls = [...document.querySelectorAll("[data-move]")];
   const playKeys = {
@@ -12,14 +14,23 @@
     w: "up", s: "down", a: "left", d: "right", " ": "wait",
   };
   const moves = { up: "↑ Up", right: "→ Right", down: "↓ Down", left: "← Left", wait: "Wait" };
-  const sessionKey = "neon-room-v3";
-  let state = rules.startSolo();
+  const sessionKey = "neon-room-v4";
+  const nameKey = "neon-player-name";
+  const query = new URLSearchParams(location.search);
+  const demoView = query.get("demo");
+  const isDemo = demoView === "2d" || demoView === "3d";
+  const demoLevel = isDemo && query.get("level") === "2" ? 1 : 0;
+  let state = rules.startSolo(0, demoLevel);
+  let demoTimer = null;
   let draft = [null, null];
   let selected = 0;
   let mode = "solo";
   let room = null;
   let socket = null;
   let peer = [false, false];
+  let names = ["", ""];
+  let profileName = "";
+  try { profileName = rules.cleanName(localStorage.getItem(nameKey)); } catch {}
   let locked = [false, false];
   let sending = false;
   let round = 0;
@@ -29,12 +40,15 @@
   const threeCanvas = el("neon-board");
   const flatCanvas = el("flat-board");
   const viewButton = el("view-mode");
-  const flatView = NeonView.fallback(flatCanvas);
+  let flatView;
+  let viewLevel;
+  let prefer3D = demoView !== "2d";
   let canvas = flatCanvas;
   let view;
   let threeView;
 
   function selectView(use3D, focus = false) {
+    prefer3D = use3D;
     const show3D = Boolean(use3D && threeView);
     threeCanvas.hidden = !show3D;
     flatCanvas.hidden = show3D;
@@ -45,8 +59,25 @@
     viewButton.setAttribute("aria-pressed", String(show3D));
     viewButton.title = threeView ? (show3D ? "Switch to 2D" : "Switch to 3D") : "3D is unavailable on this device";
     viewButton.disabled = !threeView;
-    render();
+    view.update(state, selected, hint?.tile ?? null);
     if (focus) focusBoard();
+  }
+
+  function buildViews(level) {
+    threeView?.dispose();
+    threeView = null;
+    viewLevel = level;
+    flatView = NeonView.fallback(flatCanvas, level);
+    try {
+      threeView = NeonView.three(threeCanvas, level, () => {
+        threeView?.dispose();
+        threeView = null;
+        selectView(false, document.activeElement === threeCanvas);
+      });
+    } catch {
+      // Use the 2D board on devices without WebGL 2.
+    }
+    selectView(prefer3D);
   }
 
   function focusBoard() {
@@ -69,9 +100,14 @@
     }
   }
 
-  const online = () => mode === "coop" && socket?.readyState === WebSocket.OPEN && peer.every(Boolean);
-  const canPlan = () => !state.result && (mode === "solo" || online() && !locked[selected] && !sending);
+  const roomOpen = () => mode === "coop" && socket?.readyState === WebSocket.OPEN;
+  const online = () => roomOpen() && state.rabbits.every((pos, seat) => pos === null || peer[seat]);
+  const canPlan = () => demoTimer === null && !state.result && state.rabbits[selected] !== null && (mode === "solo" || online() && !locked[selected] && !sending);
+  const canAdvance = () => state.result === "won" && state.level + 1 < rules.levels.length;
+  const canRestartRoom = () => roomOpen() && peer.every(Boolean);
+  const canContinueAlone = () => state.result === "won" && online() && state.rabbits[selected] !== null && !canRestartRoom();
   const send = (data) => socket?.readyState === WebSocket.OPEN && (socket.send(JSON.stringify(data)), true);
+  const nameFor = (seat) => (mode === "solo" || seat === selected ? profileName : names[seat]) || (seat === 0 ? "Cyan" : "Amber");
 
   function setState(next) {
     state = next;
@@ -83,17 +119,20 @@
   }
 
   function render() {
+    const level = rules.levels[state.level];
+    if (viewLevel !== level) buildViews(level);
     view?.update(state, selected, hint?.tile ?? null);
     const coop = mode === "coop";
-    el("mode").textContent = coop ? `Co-op · ${selected === 0 ? "Cyan" : "Amber"}` : "Solo";
-    el("mission").textContent = coop ? "Grab three carrots. Avoid orange tiles. Bring both rabbits back to blue." : "Grab three carrots. Avoid orange tiles. Go back to blue.";
+    el("mode").textContent = coop ? `Co-op · ${nameFor(selected)}` : profileName ? `Solo · ${profileName}` : "Solo";
+    el("level-title").textContent = `LEVEL ${state.level + 1} / ${rules.levels.length} · ${level.name}`;
+    el("mission").textContent = `Grab ${level.carrots.length} carrots. Avoid orange tiles. Go back to blue.`;
     el("gate-help").textContent = coop
       ? "Stand on the purple switch so your partner can cross."
       : "Step on the purple switch, then cross before the gate closes.";
     el("seats").hidden = !coop;
-    el("planner-title").textContent = coop ? "Plan a turn" : "Move your rabbit";
+    el("planner-title").textContent = coop && state.rabbits[selected] === null ? "Spectating" : coop ? "Plan a turn" : "Move your rabbit";
     el("turn").textContent = String(state.turn).padStart(2, "0");
-    el("harvest").textContent = `${rules.carrots.length - state.remaining.length}/${rules.carrots.length}`;
+    el("harvest").textContent = `${level.carrots.length - state.remaining.length}/${level.carrots.length}`;
     el("gate").textContent = state.gate ? (state.gateTicks ? `Gate open · ${state.gateTicks} turns` : "Gate open") : "Gate closed";
     el("gate-led").classList.toggle("open", state.gate);
     el("room-panel").hidden = !coop;
@@ -101,18 +140,23 @@
     el("connection").textContent = connection;
     el("reconnect").hidden = !room || socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING;
     el("copy").disabled = !room;
+    el("fallback").textContent = coop && state.rabbits[selected] === null ? "Leave room" : "Continue solo";
     el("status").textContent = notice || state.message;
     el("help").textContent = coop
-      ? "Choose one move, then select Lock move."
+      ? state.rabbits[selected] === null ? "Your partner can finish the run." : "Choose one move, then select Lock move."
       : "Use arrow keys or tap a nearby square.";
-    el("hint").disabled = Boolean(state.result);
+    el("hint").disabled = Boolean(state.result) || demoTimer !== null;
+    el("watch-demo").hidden = !isDemo || coop;
+    el("watch-demo").textContent = demoTimer === null ? "Watch demo" : "Take over";
     el("hint-text").hidden = !hint;
     el("hint-text").textContent = hint?.text ?? "";
 
     seats.forEach((button, index) => {
       button.setAttribute("aria-current", String(index === selected));
-      plans[index].textContent = locked[index] ? "Locked" :
-        draft[index] ? moves[draft[index]] : index !== selected ? "Partner" : "Choose move";
+      nameLabels[index].textContent = nameFor(index);
+      const load = state.carried[index] ? ` · ${state.carried[index]} 🥕` : "";
+      plans[index].textContent = state.rabbits[index] === null ? "Caught" : (locked[index] ? "Locked" :
+        draft[index] ? moves[draft[index]] : index !== selected ? "Partner" : "Choose move") + load;
     });
     controls.forEach((button) => {
       button.disabled = !canPlan();
@@ -121,14 +165,20 @@
     });
     el("commit").hidden = !coop;
     el("commit").disabled = !coop || !canPlan() || !draft[selected];
-    el("restart").disabled = coop && (!state.result || !online());
+    el("restart").disabled = coop && (!state.result || !canRestartRoom());
     el("result").hidden = !state.result;
-    el("replay").disabled = coop && !online();
+    el("replay").disabled = coop && !canRestartRoom() && !canContinueAlone();
     if (state.result) {
       el("result-title").textContent = state.result === "won" ? "Harvest secured" : "Drone alert";
-      el("result-copy").textContent = state.result === "won" ? `${coop ? "Both rabbits escaped" : "You escaped"} in ${state.turn} turns.` : state.message;
+      const survivors = state.rabbits.filter((pos) => pos !== null).length;
+      const finish = coop ? survivors === 1 ? "The surviving rabbit escaped" : "Both rabbits escaped" : "You escaped";
+      el("result-copy").textContent = state.result === "won" ? `${finish} in ${state.turn} turns.` : state.message;
+      el("replay").textContent = canAdvance() ? "Next level" : "Play again";
     }
-    const positions = state.rabbits.map((pos, index) => `${(state.soloSeat ?? index) === 0 ? "Cyan" : "Amber"} at column ${pos % rules.width + 1}, row ${Math.floor(pos / rules.width) + 1}`);
+    const positions = state.rabbits.map((pos, index) => {
+      const name = nameFor(state.soloSeat ?? index);
+      return pos === null ? `${name} was caught` : `${name} at column ${pos % level.width + 1}, row ${Math.floor(pos / level.width) + 1}`;
+    });
     canvas.setAttribute("aria-label", `Greenhouse board. ${positions.join(". ")}.`);
   }
 
@@ -148,17 +198,44 @@
       if (!next) hint = { text: "The drone can catch you from this square. Restart and steer clear of orange tiles." };
       else if (next.move === "wait") hint = { text: "Wait one turn for the drones to move." };
       else hint = { tile: next.tile, text: `Move ${next.move} onto the yellow ring.` };
+    } else if (state.rabbits[selected] === null) {
+      hint = { text: "Your partner can pick up any carrots you dropped and finish the run." };
     } else if (!online()) {
       hint = { text: "Share the room code with a friend, or choose Continue solo." };
     } else if (!state.remaining.length) {
-      hint = { text: "Both rabbits need to get back to the blue squares." };
+      hint = { text: "Every surviving rabbit needs to get back to blue." };
+    } else if (state.rabbits.includes(null)) {
+      hint = { text: "Pick up the remaining carrots, including any your partner dropped. You can finish on your own." };
     } else if (!state.gate) {
-      hint = { tile: rules.plate, text: "One rabbit can stand on the purple switch to let the other cross." };
+      hint = { tile: rules.levels[state.level].plate, text: "One rabbit can stand on the purple switch to let the other cross." };
     } else {
       hint = { text: "Keep the switch held while your partner crosses. Stay off orange squares." };
     }
     render();
     focusBoard();
+  }
+
+  function stopDemo() {
+    clearTimeout(demoTimer);
+    demoTimer = null;
+    hint = null;
+  }
+
+  function demoStep() {
+    const next = rules.hint(state);
+    if (!next || state.carried[0] > 0 || state.turn >= 18) {
+      stopDemo();
+      notice = state.carried[0] > 0 ? "First carrot collected. Your turn!" : "Your turn!";
+      render();
+      return;
+    }
+    hint = next.move === "wait" ? { text: "Wait for a gap in the patrol." }
+      : { tile: next.tile, text: `Move ${next.move} onto the yellow ring.` };
+    demoTimer = setTimeout(() => {
+      setState(rules.resolve(state, [next.move]));
+      demoStep();
+    }, 370);
+    render();
   }
 
   function commit() {
@@ -174,15 +251,17 @@
     if (!state.result) focusBoard();
   }
 
-  function reset() {
+  function reset(next = false) {
+    stopDemo();
+    if (canContinueAlone()) solo();
     if (mode === "solo") {
-      setState(rules.startSolo(state.soloSeat));
+      setState(rules.startSolo(state.soloSeat, state.level + Number(next)));
       draft = [null, null];
       selected = 0;
       render();
       focusBoard();
-    } else if (online() && state.result) {
-      send({ type: "restart", round });
+    } else if (canRestartRoom() && state.result) {
+      send({ type: "restart", next, round });
     }
   }
 
@@ -232,7 +311,7 @@
     const timeout = setTimeout(() => {
       if (socket === live && live.readyState < WebSocket.CLOSING) live.close();
     }, 6000);
-    live.addEventListener("open", () => send(request));
+    live.addEventListener("open", () => send({ ...request, name: profileName }));
     live.addEventListener("message", ({ data }) => {
       if (socket !== live) return;
       const packet = JSON.parse(data);
@@ -243,6 +322,7 @@
           draft = [null, null];
           peer = [false, false];
           locked = [false, false];
+          names = ["", ""];
         }
         room = { code: packet.code, token: packet.token, seat: packet.seat };
         selected = packet.seat;
@@ -256,9 +336,10 @@
         round = packet.round;
         peer = packet.connected;
         locked = packet.ready;
+        names = packet.names ?? ["", ""];
         sending = false;
-        saveSession({ ...room, snapshot: state });
-        connection = peer.every(Boolean) ? "Both rabbits connected." : packet.occupied.every(Boolean)
+        saveSession({ ...room, snapshot: state, name: profileName });
+        connection = state.rabbits.includes(null) && !state.result ? "The surviving rabbit can keep going." : peer.every(Boolean) ? "Both rabbits connected." : packet.occupied.every(Boolean)
           ? "Partner disconnected. Wait for them to reconnect or continue solo."
           : "Waiting for your partner. Share the room code.";
       } else if (packet.type === "error") {
@@ -290,6 +371,10 @@
   }
 
   el("coop").addEventListener("click", () => {
+    if (demoTimer !== null) {
+      stopDemo();
+      render();
+    }
     if (mode === "coop" && room) {
       el("room-panel").scrollIntoView({ block: "nearest" });
       return;
@@ -298,6 +383,32 @@
     lobby.showModal();
   });
   el("solo").addEventListener("click", solo);
+  el("watch-demo").addEventListener("click", () => {
+    if (demoTimer !== null) {
+      stopDemo();
+      render();
+      focusBoard();
+      return;
+    }
+    setState(rules.startSolo(state.soloSeat, state.level));
+    demoStep();
+  });
+  el("edit-name").addEventListener("click", () => {
+    el("display-name").value = profileName;
+    profile.showModal();
+  });
+  el("profile-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    profileName = rules.cleanName(el("display-name").value);
+    try { localStorage.setItem(nameKey, profileName); } catch {}
+    if (mode === "coop" && room) {
+      saveSession({ ...room, snapshot: state, name: profileName });
+      send({ type: "rename", name: profileName });
+    }
+    profile.close();
+    render();
+    focusBoard();
+  });
   el("fallback").addEventListener("click", solo);
   el("lobby-solo").addEventListener("click", solo);
   el("create").addEventListener("click", () => connect({ type: "create" }));
@@ -329,20 +440,20 @@
     if (event.detail > 0) focusBoard();
   }));
   el("commit").addEventListener("click", commit);
-  el("replay").addEventListener("click", reset);
-  el("restart").addEventListener("click", reset);
+  el("replay").addEventListener("click", () => reset(canAdvance()));
+  el("restart").addEventListener("click", () => reset());
 
   for (const board of [el("neon-board"), el("flat-board")]) {
     board.addEventListener("click", (event) => {
       const cell = view.cellAt(event);
       const start = state.rabbits[selected];
       if (cell === start) return choose("wait");
-      const move = Object.keys(rules.directions).find((direction) => rules.step(start, direction, true) === cell);
+      const move = Object.keys(rules.directions).find((direction) => viewLevel.step(start, direction, true) === cell);
       if (move) choose(move);
     });
   }
   document.addEventListener("keydown", (event) => {
-    if (lobby.open || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (lobby.open || profile.open || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     if (mode === "coop" && event.key === "Enter" && event.target.tagName !== "BUTTON") {
       event.preventDefault();
       commit();
@@ -354,18 +465,11 @@
     choose(action);
   });
 
-  try {
-    threeView = NeonView.three(threeCanvas, () => {
-      threeView = null;
-      selectView(false, document.activeElement === threeCanvas);
-    });
-  } catch {
-    // Use the 2D board on devices without WebGL 2.
-  }
-  selectView(true);
-  const saved = loadSession();
+  render();
+  const saved = isDemo ? null : loadSession();
   if (saved) {
     room = { code: saved.code, token: saved.token, seat: saved.seat };
+    if (typeof saved.name === "string") profileName = rules.cleanName(saved.name);
     mode = "coop";
     selected = saved.seat;
     state = saved.snapshot?.rabbits?.length === 2 && Array.isArray(saved.snapshot.drones) ? saved.snapshot : rules.start();

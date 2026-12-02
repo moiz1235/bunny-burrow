@@ -223,4 +223,4 @@ dialog dd { margin: 0; color: var(--dim); line-height: 1.4; font-size: 14px; }
 }
 
 .neon-link { color: #9defd8; text-decoration: none; align-self: center; white-space: nowrap; }
-@media (max-width: 420px) { .header-actions { gap: 4px; } .header-actions .outline { padding-inline: 6px; font-size: 11px; } }
+@media (max-width: 420px) { .header-actions { gap: 4px; flex-wrap: wrap; justify-content: flex-end; } .header-actions .outline { padding-inline: 6px; font-size: 11px; } }
