@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1023">
+  <title>Neon Harvest · Bunny Burrow</title>
+  <link rel="stylesheet" href="neon.css?v=guided">
+  <script src="vendor/three-r187.min.js" defer></script>
+  <script src="neon-rules.js?v=guided" defer></script>
+  <script src="neon-view.js?v=guided" defer></script>
+  <script src="neon.js?v=guided" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html"><span aria-hidden="true">↗</span> Bunny Burrow</a>
+    <div class="top-actions">
+      <button id="solo" class="secondary" type="button">Play solo</button>
+      <button id="coop" class="primary" type="button">Co-op room</button>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <p class="station"><span aria-hidden="true"></span> ORBITAL GREENHOUSE</p>
+      <h1>Neon <em>Harvest</em></h1>
+      <p id="mission">Grab three carrots. Avoid orange tiles. Go back to blue.</p>
+    </div>
+    <div class="layout">
+      <section class="board-panel panel" aria-label="Greenhouse">
+        <div class="board-bar">
+          <span id="mode">Solo</span>
+          <div class="metrics"><button class="secondary view-mode" id="view-mode" type="button" aria-label="3D view" aria-pressed="false">2D</button><span>CARROTS <output id="harvest">0/3</output></span><span>TURN <output id="turn">00</output></span></div>
+        </div>
+        <div class="stage">
+          <canvas id="neon-board" tabindex="0" aria-label="Greenhouse board" aria-describedby="help"></canvas>
+          <canvas id="flat-board" tabindex="0" aria-label="Greenhouse board" aria-describedby="help" hidden></canvas>
+          <div id="result" class="result" hidden>
+            <div>
+              <h2 id="result-title"></h2>
+              <p id="result-copy"></p>
+              <button id="replay" class="primary" type="button">Play again</button>
+            </div>
+          </div>
+        </div>
+        <div class="legend" aria-label="Map legend">
+          <span><i class="legend-airlock"></i> Home</span>
+          <span><i class="legend-scan"></i> Danger</span>
+          <span><i class="legend-gate"></i> Shortcut switch</span>
+        </div>
+      </section>
+      <aside class="side">
+        <section class="panel objective">
+          <div class="mission-art" aria-hidden="true"></div>
+          <div class="objective-body">
+            <h2>Shortcut</h2>
+            <p id="gate-help">Step on the purple switch, then cross before the gate closes.</p>
+            <div class="gate-state"><span id="gate-led"></span><output id="gate">Gate closed</output></div>
+          </div>
+        </section>
+        <section class="panel console" aria-label="Turn planner">
+          <div class="console-head"><h2 id="planner-title">Move your rabbit</h2><button id="restart" class="plain" type="button">Restart</button></div>
+          <div id="room-panel" hidden>
+            <div class="room-strip">
+              <span>ROOM <strong id="room-code"></strong></span>
+              <button id="copy" class="plain" type="button">Copy code</button>
+            </div>
+            <p id="connection" role="status"></p>
+            <div class="room-actions">
+              <button id="reconnect" class="secondary" type="button" hidden>Reconnect</button>
+              <button id="fallback" class="secondary" type="button">Continue solo</button>
+            </div>
+          </div>
+          <div class="seats" id="seats" aria-label="Rabbit plans" hidden>
+            <div id="seat-a" class="seat cyan"><span>Cyan</span><small id="plan-a">Choose move</small></div>
+            <div id="seat-b" class="seat amber"><span>Amber</span><small id="plan-b">Choose move</small></div>
+          </div>
+          <p id="help">Use arrow keys or tap a nearby square.</p>
+          <div class="controls">
+            <div class="arrows">
+              <button type="button" data-move="up" aria-label="Plan up">↑</button>
+              <button type="button" data-move="left" aria-label="Plan left">←</button>
+              <button type="button" data-move="down" aria-label="Plan down">↓</button>
+              <button type="button" data-move="right" aria-label="Plan right">→</button>
+            </div>
+            <button type="button" data-move="wait" class="secondary">Wait</button>
+            <button type="button" class="primary" id="commit" hidden>Lock move</button>
+            <button type="button" class="secondary" id="hint" aria-controls="hint-text">Hint</button>
+          </div>
+          <p id="hint-text" role="status" hidden></p>
+          <p id="status" role="status"></p>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <dialog id="lobby" aria-labelledby="lobby-title">
+    <form method="dialog"><button class="plain close" type="submit" aria-label="Close">×</button></form>
+    <h2 id="lobby-title">Play co-op</h2>
+    <p>Share a room code. Each player controls one rabbit and locks in one move per turn.</p>
+    <button id="create" class="primary" type="button">Create room</button>
+    <form id="join-form" class="join-form">
+      <label for="join-code">Room code</label>
+      <div><input id="join-code" required maxlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off" autocapitalize="characters" placeholder="6 characters"><button class="secondary" type="submit">Join</button></div>
+    </form>
+    <p id="lobby-status" role="status"></p>
+    <button id="lobby-solo" class="plain" type="button">Play solo instead</button>
+  </dialog>
+</body>
+</html>

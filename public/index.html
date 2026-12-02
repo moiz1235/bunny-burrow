@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#15141f">
+  <title>Bunny Burrow</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ctext x='0' y='32' font-size='34'%3E🐇%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css?v=0.3.0">
+  <script src="vendor/three-r187.min.js" defer></script>
+  <script src="engine.js?v=0.3.0" defer></script>
+  <script src="art.js?v=0.3.0" defer></script>
+  <script src="diorama.js?v=0.3.0" defer></script>
+  <script src="game.js?v=0.3.0" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="wordmark" href="./index.html"><canvas data-icon="rabbit" width="20" height="20" aria-hidden="true"></canvas> Bunny Burrow</a>
+    <div class="header-actions">
+      <a class="outline neon-link" href="./neon.html">Neon Harvest ↗</a>
+      <button id="help" class="outline" type="button">Field guide</button>
+      <button id="reset" class="outline" type="button"><span aria-hidden="true">↻</span> Restart</button>
+    </div>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="setting"><span aria-hidden="true">☾</span> A MOONLIT STEALTH GAME</div>
+      <h1>Bunny <em>Burrow</em></h1>
+      <p>Gather every carrot and make it back to your burrow.</p>
+    </section>
+    <nav id="chapter-list" class="chapters" aria-label="Levels"></nav>
+    <div class="game-layout">
+      <section class="play" aria-label="Game board">
+        <div class="board-header">
+          <div id="board-name" class="board-name"></div>
+          <div class="board-tools">
+            <button id="view-mode" type="button" class="view-mode" aria-label="3D view" aria-pressed="false" hidden>3D</button>
+            <div class="turns">TURN <output id="turn">00</output></div>
+          </div>
+        </div>
+        <div class="field">
+          <canvas id="board" tabindex="0" width="432" height="288" aria-label="Garden board" aria-describedby="controls-help status"></canvas>
+          <canvas id="diorama" tabindex="0" aria-label="3D garden board" aria-describedby="controls-help status" hidden></canvas>
+          <div id="outcome" class="outcome" hidden>
+            <div class="outcome-card">
+              <canvas id="result-icon" width="20" height="20" aria-hidden="true"></canvas>
+              <h2 id="result-title"></h2>
+              <p id="result-copy"></p>
+              <button id="continue" type="button"></button>
+              <button id="replay" class="outline" type="button">Replay level</button>
+            </div>
+          </div>
+        </div>
+        <div class="board-footer" aria-label="Map legend">
+          <span><i class="legend grass"></i> Cover</span>
+          <span><i class="legend dirt"></i> Dirt</span>
+          <span><i class="legend sight"></i> Fox sight</span>
+          <span id="gravel-legend"><i class="legend gravel"></i> Gravel</span>
+          <span id="tunnel-legend"><i class="legend tunnel">×</i> Tunnel</span>
+          <span><canvas data-icon="burrow" width="20" height="20" aria-hidden="true"></canvas> Home</span>
+        </div>
+      </section>
+      <aside class="sidebar" aria-label="Game status and controls">
+        <section class="journal" aria-label="Mission status">
+          <div id="scene-art" class="art"><div class="art-caption" id="scene-caption"></div></div>
+          <div class="journal-body">
+            <div class="harvest">
+              <h2>Harvest</h2>
+              <div class="harvest-count">
+                <div id="carrots" class="carrots" aria-hidden="true"></div>
+                <output id="total" aria-label="Carrots collected"></output>
+              </div>
+            </div>
+            <div class="fox-status">
+              <div><h2>Fox patrol</h2><span id="alert" class="alert">Patrolling</span></div>
+              <p id="status" role="status">Watch where the fox is looking.</p>
+            </div>
+          </div>
+        </section>
+        <section class="controls">
+          <h2>Controls</h2>
+          <p id="controls-help">Arrow keys or WASD to hop. Space to thump. Q to wait.</p>
+          <div class="control-row">
+            <div class="arrows" aria-label="Hop controls">
+              <button type="button" data-action="up" aria-label="Hop up">↑</button>
+              <button type="button" data-action="left" aria-label="Hop left">←</button>
+              <button type="button" data-action="down" aria-label="Hop down">↓</button>
+              <button type="button" data-action="right" aria-label="Hop right">→</button>
+            </div>
+            <div class="utility">
+              <button type="button" id="wait" data-action="wait">Wait</button>
+              <button type="button" id="thump" data-action="thump"><span aria-hidden="true">✦</span> Thump <output id="charges" aria-label="Thumps left">2</output></button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <form method="dialog"><button type="submit" class="outline" aria-label="Close field guide">×</button></form>
+    <h2 id="guide-title">Field guide</h2>
+    <dl>
+      <dt>Stay out of sight</dt><dd>A fox sees up to three tiles straight ahead. Grass hides you, but a fox can still catch you if it steps onto your tile.</dd>
+      <dt>Watch your footing</dt><dd>Dirt is audible from three path steps away. Gravel is audible from six. Hedges and the stream force sound to travel around them.</dd>
+      <dt>Throw a decoy</dt><dd>A thump lands up to three tiles in the direction you face. Foxes within eight path steps investigate. The glowing plus signs refill one thump.</dd>
+      <dt>Use the tunnels</dt><dd>Hop into a marked tunnel and you’ll exit at its partner tile without making a sound.</dd>
+      <dt>Wait for your opening</dt><dd>Waiting advances the patrol by one turn. Trying a blocked hop changes the direction you face without advancing the patrol.</dd>
+    </dl>
+  </dialog>
+</body>
+</html>
