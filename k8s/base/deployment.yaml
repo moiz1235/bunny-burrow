@@ -17,6 +17,8 @@ spec:
         app.kubernetes.io/name: bunny-burrow
     spec:
       automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: ghcr-pull
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -27,6 +29,7 @@ spec:
       containers:
         - name: game
           image: bunny-burrow
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 8080

@@ -68,27 +68,58 @@ docker build -t bunny-burrow:0.4.0 .
 docker run --rm -p 127.0.0.1:8080:8080 bunny-burrow:0.4.0
 ```
 
+## Publish the container image
+
+The **Publish container image** workflow runs the tests and builds the Docker
+image for Linux AMD64 and ARM64. It runs when a commit lands on `main` and can
+also be started from the GitHub Actions tab. It publishes to
+`ghcr.io/moiz1235/bunny-burrow` using the workflow's built-in `GITHUB_TOKEN`.
+The run summary gives the moving `main` tag and a `sha-<commit>` tag for the
+exact build.
+
 ## Deploy to EKS
 
-Use an existing EKS cluster and an ECR repository named `bunny-burrow`.
-Authenticate your AWS CLI and make sure your cluster can pull from the repository.
-Set the account ID, region, and Kubernetes context for your environment:
+Start with an existing EKS cluster, a configured `kubectl` context, and a
+successful image build in GitHub Actions. Publishing an image and deploying
+it are separate steps.
+
+### Give the cluster access to the image
+
+New GHCR packages are private by default. Create a GitHub classic personal
+access token with `read:packages` for an account that can pull the package.
+Store the registry credentials as the `ghcr-pull` secret in the same namespace
+as the application. The token goes into the terminal prompt below.
 
 ```sh
-ECR_REGISTRY="<account-id>.dkr.ecr.<region>.amazonaws.com"
 EKS_CONTEXT="<kubectl-context>"
 EKS_NAMESPACE="default"
-AWS_REGION="<region>"
-IMAGE="$ECR_REGISTRY/bunny-burrow:0.4.0"
+GHCR_USER="moiz1235"
 
-aws ecr get-login-password --region "$AWS_REGION" |
-  docker login --username AWS --password-stdin "$ECR_REGISTRY"
-docker buildx build --platform linux/amd64,linux/arm64 --tag "$IMAGE" --push .
+(
+  set -eo pipefail
+  umask 077
+  ghcr_auth_dir="$(mktemp -d)"
+  trap 'rm -f "$ghcr_auth_dir/config.json"; rmdir "$ghcr_auth_dir"' EXIT
+
+  printf 'GitHub read:packages token: '
+  IFS= read -rs GHCR_PULL_TOKEN
+  printf '\n'
+  ghcr_auth="$(printf '%s:%s' "$GHCR_USER" "$GHCR_PULL_TOKEN" | base64 | tr -d '\r\n')"
+  printf '{"auths":{"ghcr.io":{"auth":"%s"}}}\n' "$ghcr_auth" > "$ghcr_auth_dir/config.json"
+  unset GHCR_PULL_TOKEN ghcr_auth
+
+  kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" create secret generic ghcr-pull \
+    --type=kubernetes.io/dockerconfigjson \
+    --from-file=.dockerconfigjson="$ghcr_auth_dir/config.json" --dry-run=client -o yaml |
+    kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" apply -f -
+)
 ```
 
-Replace `newName` in `k8s/kustomization.yaml` with your full ECR repository URI.
-Keep `newTag` in sync with the pushed image. Apply the manifests and open a
-local preview through the service:
+### Deploy and test
+
+The base under `k8s/` creates a Deployment and Service. It pulls the `main`
+tag by default. For a repeatable deployment, set `newTag` in
+`k8s/base/kustomization.yaml` to the `sha-<commit>` tag from the workflow run.
 
 ```sh
 kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" apply -k k8s
@@ -96,13 +127,32 @@ kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" rollout status deployment/b
 kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" port-forward service/bunny-burrow 8080:80
 ```
 
-Open `http://localhost:8080/neon.html`. For remote co-op, route your cluster's
-existing HTTPS Ingress to the `bunny-burrow` service on port 80. It must pass
-WebSocket upgrades for `/neon/socket` and preserve the public Host header.
+Open `http://localhost:8080/neon.html` and test co-op in two tabs. For later
+updates, apply the new commit-specific tag. If you keep the moving `main` tag,
+restart the Deployment to pull the new build.
+
+### Expose through Ingress
+
+For an EKS cluster that uses the AWS Load Balancer Controller and has an
+IngressClass named `alb`, apply the included overlay. It provisions an
+internal HTTP Application Load Balancer.
+
+```sh
+kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" apply -k k8s/overlays/eks-alb
+kubectl --context "$EKS_CONTEXT" -n "$EKS_NAMESPACE" get ingress bunny-burrow
+```
+
+Open `http://<ingress-address>/neon.html` from a network that can reach the
+load balancer. For public access, configure an internet-facing ALB and HTTPS
+for your domain. If your cluster uses EKS Auto Mode, use its IngressClass
+and IngressClassParams. Any ingress must serve the game at the root and route
+WebSocket upgrades on `/neon/socket` to the same service.
 
 The manifest uses one replica because rooms live in server memory. Rooms expire
 after 45 minutes of inactivity, and a restart clears active rooms. Clients that
 already received a game state can keep playing in solo after a restart.
 
-- [Push an image to Amazon ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/docker-push-ecr-image.html)
-- [Pull ECR images on Amazon EKS](https://docs.aws.amazon.com/AmazonECR/latest/userguide/ECR_on_EKS.html)
+- [GitHub Container Registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+- [Pull images from a private registry on Kubernetes](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
+- [Application Load Balancer ingress on EKS](https://docs.aws.amazon.com/eks/latest/userguide/alb-ingress.html)
+- [Ingress on EKS Auto Mode](https://docs.aws.amazon.com/eks/latest/userguide/auto-configure-alb.html)
