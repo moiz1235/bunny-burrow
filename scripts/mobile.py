@@ -30,8 +30,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright()
                     box = button.bounding_box()
                     assert box["width"] >= 44 and box["height"] >= 44, box
                     assert box["x"] >= 0 and box["x"] + box["width"] <= width, box
-            page.locator("#wait, [data-move=wait]").tap()
+            page.locator(".arrows button:first-child").tap()
             assert turn.inner_text() == "01", errors
+            page.locator("#wait, [data-move=wait]").tap()
+            assert turn.inner_text() == "02", errors
             page.locator("#reset, #restart").tap()
             assert turn.inner_text() == "00", errors
             assert not errors, errors
