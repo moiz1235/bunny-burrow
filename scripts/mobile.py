@@ -36,6 +36,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright()
             assert turn.inner_text() == "02", errors
             page.locator("#reset, #restart").tap()
             assert turn.inner_text() == "00", errors
+            canvas = page.locator(".field canvas:visible, .stage canvas:visible").first
+            canvas.scroll_into_view_if_needed()
+            canvas.evaluate("""board => {
+                const send = (type, x, y) => board.dispatchEvent(new PointerEvent(type, {
+                    pointerType: "touch", isPrimary: true, pointerId: 3,
+                    clientX: x, clientY: y, bubbles: true
+                }));
+                send("pointerdown", 150, 200);
+                send("pointercancel", 150, 140);
+                send("pointerup", 150, 140);
+                send("pointerdown", 150, 200);
+                send("pointerup", 151, 120);
+            }""")
+            assert turn.inner_text() == "01", errors
             assert not errors, errors
             page.close()
         browser.close()

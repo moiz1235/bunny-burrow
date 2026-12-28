@@ -171,6 +171,8 @@
     const action = Object.keys(moves).find((key) => level.step(state.rabbit, key) === pos);
     if (action) act(action);
   }
+  enableBoardSwipes(board, act);
+  enableBoardSwipes(diorama, act);
   board.addEventListener("click", (event) => {
     const bounds = board.getBoundingClientRect();
     const x = Math.floor((event.clientX - bounds.left) / bounds.width * level.width);

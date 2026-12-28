@@ -143,8 +143,8 @@
     el("fallback").textContent = coop && state.rabbits[selected] === null ? "Leave room" : "Continue solo";
     el("status").textContent = notice || state.message;
     el("help").textContent = coop
-      ? state.rabbits[selected] === null ? "Your partner can finish the run." : "Choose one move, then select Lock move."
-      : "Use arrow keys or tap a nearby square.";
+      ? state.rabbits[selected] === null ? "Your partner can finish the run." : "Swipe or choose a move, then select Lock move."
+      : "Swipe on the board, tap a nearby square or use the arrows.";
     el("hint").disabled = Boolean(state.result) || demoTimer !== null;
     el("watch-demo").hidden = !isDemo || coop;
     el("watch-demo").textContent = demoTimer === null ? "Watch demo" : "Take over";
@@ -444,6 +444,7 @@
   el("restart").addEventListener("click", () => reset());
 
   for (const board of [el("neon-board"), el("flat-board")]) {
+    enableBoardSwipes(board, choose);
     board.addEventListener("click", (event) => {
       const cell = view.cellAt(event);
       const start = state.rabbits[selected];
