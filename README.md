@@ -41,6 +41,20 @@ remembers the name, and a co-op partner can see it while you share a room.
 - **Lost connection:** Reconnect from the same tab or select **Continue solo**
   to finish locally with your rabbit and harvest from the last confirmed turn.
 
+## Play on iPhone or Android
+
+Open the game server URL in Safari or Chrome. The root opens Bunny Burrow.
+Select **Neon Harvest** for the second campaign. Tap a neighboring tile or
+use the arrows. Rotate the phone at any time. Scroll to the board to keep
+the controls alongside it in landscape.
+
+For a private test, start the server below on a computer on the same trusted
+Wi-Fi network. On your phone use the computer’s local address, for example
+`http://192.168.1.25:8080/` (replace the example IP). Allow port 8080 on
+the local network only. Both players can use that address for co-op.
+For quick access, use **Add to Home Screen** in the browser menu or share sheet.
+The server needs to stay online.
+
 ## Play locally
 
 Open `public/neon.html` for offline solo or `public/index.html` for the
