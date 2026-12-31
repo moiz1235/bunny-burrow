@@ -53,4 +53,40 @@ with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright()
             assert not errors, errors
             page.close()
         browser.close()
+    # Two separate browser contexts, sharing only the invite and reply.
+    from subprocess import run
+    from sys import executable
+    from tempfile import TemporaryDirectory
+    from playwright.sync_api import expect
+
+    with TemporaryDirectory() as folder:
+        file = Path(folder) / "Neon.html"
+        run([executable, str(public.parent / "scripts/phone.py"), str(file)], check=True)
+        browser = pw.chromium.launch()
+        a, b = [browser.new_page(**pw.devices[d]) for d in ("iPhone 13", "Pixel 5")]
+        errors = []
+        for phone in (a, b):
+            phone.on("pageerror", lambda error: errors.append(str(error)))
+            phone.goto(file.as_uri())
+            phone.locator("#coop").tap()
+        a.locator("#pair-start").tap()
+        for sender, receiver in ((a, b), (b, a)):
+            sender.locator("#pair-out").wait_for(state="visible")
+            receiver.locator("#pair-in").fill(sender.locator("#pair-out").input_value())
+            receiver.locator("#pair-accept").tap()
+        for phone in (a, b):
+            expect(phone.locator("#connection")).to_contain_text("Both phones connected", timeout=20000)
+        for first, second in ((a, b), (b, a)):
+            for phone in (first, second):
+                phone.locator('[data-move="wait"]').tap()
+                phone.locator("#commit").tap()
+                if phone is first:
+                    expect(phone.locator("#turn")).to_have_text("00" if first is a else "01")
+            for phone in (a, b):
+                expect(phone.locator("#turn")).to_have_text("01" if first is a else "02")
+        a.locator("#fallback").tap()
+        expect(b.locator("#connection")).to_contain_text("Link closed", timeout=15000)
+        assert not errors, errors
+        print("Two-phone pairing, synchronized turns and disconnect passed")
+        browser.close()
     server.shutdown()

@@ -41,6 +41,12 @@ remembers the name, and a co-op partner can see it while you share a room.
 - **Lost connection:** Reconnect from the same tab or select **Continue solo**
   to finish locally with your rabbit and harvest from the last confirmed turn.
 
+## Direct two-phone co-op
+
+Run `python3 scripts/phone.py Neon-Harvest-Duo.html` and open the same file on both phones in a JavaScript viewer with WebRTC data channels. On the same trusted Wi-Fi, tap **Co-op room**. Phone A creates an invite. Phone B pastes it, taps **Answer invite** and sends the reply back. Phone A pastes the reply and taps **Connect**. Keep both games open. Only share pairing messages privately with your partner. These include network connection details. No relay or signaling service is used.
+
+Each player swipes or taps and locks one move per turn. If the connection closes, continue solo or pair again for a new game. If your network isolates devices or a viewer restricts WebRTC, use the server instructions below and expand **Use a server room code**.
+
 ## Play on iPhone or Android
 
 Open the game server URL in Safari or Chrome. The root opens Bunny Burrow.
