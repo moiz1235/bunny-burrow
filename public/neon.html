@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1023">
   <title>Neon Harvest · Bunny Burrow</title>
-  <link rel="stylesheet" href="neon.css?v=music">
+  <link rel="stylesheet" href="neon.css?v=pair1">
   <script src="vendor/three-r187.min.js" defer></script>
   <script src="neon-rules.js?v=lab" defer></script>
   <script src="neon-view.js?v=lab" defer></script>
-  <script src="neon.js?v=demo" defer></script>
+  <script src="swipe.js" defer></script>
+  <script src="pair.js" defer></script>
+  <script src="neon.js?v=pair1" defer></script>
   <script src="music.js" defer></script>
 </head>
 <body>
@@ -79,7 +81,7 @@
             <div id="seat-a" class="seat cyan"><span id="name-a">Cyan</span><small id="plan-a">Choose move</small></div>
             <div id="seat-b" class="seat amber"><span id="name-b">Amber</span><small id="plan-b">Choose move</small></div>
           </div>
-          <p id="help">Use arrow keys or tap a nearby square.</p>
+          <p id="help">Swipe on the board, tap a nearby square or use the arrows.</p>
           <div class="controls">
             <div class="arrows">
               <button type="button" data-move="up" aria-label="Plan up">↑</button>
@@ -101,13 +103,28 @@
   <dialog id="lobby" aria-labelledby="lobby-title">
     <form method="dialog"><button class="plain close" type="submit" aria-label="Close">×</button></form>
     <h2 id="lobby-title">Play co-op</h2>
+    <div id="pair-ui">
+      <h3>Two phones · Same Wi-Fi</h3>
+      <p>One phone creates an invite. The other pastes it here and sends a reply. Only share with your partner.</p>
+      <button id="pair-start" class="primary">Create invite</button>
+      <button id="pair-reset" class="plain">Start over</button>
+      <div id="out-box" hidden>
+        <textarea id="pair-out" readonly rows="2" aria-label="Text to send"></textarea>
+        <button id="pair-copy" class="secondary">Copy to send</button>
+      </div>
+      <textarea id="pair-in" rows="2" maxlength="32000" spellcheck="false" autocapitalize="off" aria-label="Partner’s message" placeholder="Paste your partner’s invite"></textarea>
+      <button id="pair-accept" class="secondary">Answer invite</button>
+    </div>
+    <p id="pair-error" hidden>Direct play needs a viewer with WebRTC data channels. Try a browser or use a shared game server.</p>
+    <p id="lobby-status" role="status"></p>
+    <details id="server-room"><summary>Use a server room code</summary>
     <p>Share a room code. Each player controls one rabbit and locks in one move per turn.</p>
     <button id="create" class="primary" type="button">Create room</button>
     <form id="join-form" class="join-form">
       <label for="join-code">Room code</label>
       <div><input id="join-code" required maxlength="6" pattern="[A-Za-z0-9]{6}" autocomplete="off" autocapitalize="characters" placeholder="6 characters"><button class="secondary" type="submit">Join</button></div>
     </form>
-    <p id="lobby-status" role="status"></p>
+    </details>
     <button id="lobby-solo" class="plain" type="button">Play solo instead</button>
   </dialog>
   <dialog id="profile" aria-labelledby="profile-title">

@@ -100,13 +100,83 @@
     }
   }
 
-  const roomOpen = () => mode === "coop" && socket?.readyState === WebSocket.OPEN;
+  let direct = null;
+  function directMessage(data, seat) {
+    if (data.type === "rename") names[seat] = rules.cleanName(data.name);
+    if (data.round === round) {
+      if (data.type === "plan" && !state.result && data.turn === state.turn &&
+          !locked[seat] && state.rabbits[seat] !== null && rules.actions.includes(data.action)) {
+        direct.plans[seat] = data.action;
+        locked[seat] = true;
+        if (state.rabbits.every((pos, i) => pos === null || locked[i])) {
+          setState(rules.resolve(state, direct.plans));
+          direct.plans = [null, null];
+          locked = [false, false];
+          draft = [null, null];
+        }
+      } else if (data.type === "restart" && state.result) {
+        round++;
+        setState(rules.start(state.level + Number(data.next && canAdvance())));
+        direct.plans = [null, null];
+        locked = [false, false];
+        draft = [null, null];
+      }
+    }
+    render();
+  }
+
+  function sendDirect(data) {
+    if (direct.channel.readyState !== "open") return false;
+    try { direct.channel.send(JSON.stringify(data)); }
+    catch { return false; }
+    directMessage(data, selected);
+    return true;
+  }
+
+  if (!["http:", "https:"].includes(location.protocol)) el("server-room").hidden = true;
+  setupPairing((pc, channel, seat) => {
+    stopSocket(false);
+    saveSession(null);
+    room = null;
+    direct = { pc, channel, plans: [null, null] };
+    mode = "coop";
+    selected = seat;
+    round = 0;
+    sending = false;
+    names = ["", ""];
+    peer = [true, true];
+    locked = [false, false];
+    draft = [null, null];
+    setState(rules.start());
+    connection = "Both phones connected. Keep the game open.";
+    lobby.close();
+    channel.onmessage = ({data}) => {
+      if (direct?.channel !== channel || typeof data !== "string" || data.length > 1024) return;
+      let packet;
+      try { packet = JSON.parse(data); } catch { return; }
+      if (packet && typeof packet === "object") directMessage(packet, 1 - seat);
+    };
+    channel.onclose = () => {
+      if (direct?.channel !== channel) return;
+      peer = [false, false];
+      connection = "Link closed. Continue solo or open Co-op room to pair again.";
+      pc.close();
+      render();
+    };
+    pc.onconnectionstatechange = () => {
+      if (direct?.pc === pc && pc.connectionState === "failed") channel.close();
+    };
+    sendDirect({type: "rename", name: profileName});
+    render();
+  });
+
+  const roomOpen = () => mode === "coop" && (direct ? direct.channel.readyState === "open" : socket?.readyState === WebSocket.OPEN);
   const online = () => roomOpen() && state.rabbits.every((pos, seat) => pos === null || peer[seat]);
   const canPlan = () => demoTimer === null && !state.result && state.rabbits[selected] !== null && (mode === "solo" || online() && !locked[selected] && !sending);
   const canAdvance = () => state.result === "won" && state.level + 1 < rules.levels.length;
   const canRestartRoom = () => roomOpen() && peer.every(Boolean);
   const canContinueAlone = () => state.result === "won" && online() && state.rabbits[selected] !== null && !canRestartRoom();
-  const send = (data) => socket?.readyState === WebSocket.OPEN && (socket.send(JSON.stringify(data)), true);
+  const send = (data) => direct ? sendDirect(data) : socket?.readyState === WebSocket.OPEN && (socket.send(JSON.stringify(data)), true);
   const nameFor = (seat) => (mode === "solo" || seat === selected ? profileName : names[seat]) || (seat === 0 ? "Cyan" : "Amber");
 
   function setState(next) {
@@ -136,6 +206,7 @@
     el("gate").textContent = state.gate ? (state.gateTicks ? `Gate open · ${state.gateTicks} turns` : "Gate open") : "Gate closed";
     el("gate-led").classList.toggle("open", state.gate);
     el("room-panel").hidden = !coop;
+    document.querySelector(".room-strip").hidden = Boolean(direct);
     el("room-code").textContent = room?.code ?? "—";
     el("connection").textContent = connection;
     el("reconnect").hidden = !room || socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING;
@@ -143,8 +214,8 @@
     el("fallback").textContent = coop && state.rabbits[selected] === null ? "Leave room" : "Continue solo";
     el("status").textContent = notice || state.message;
     el("help").textContent = coop
-      ? state.rabbits[selected] === null ? "Your partner can finish the run." : "Choose one move, then select Lock move."
-      : "Use arrow keys or tap a nearby square.";
+      ? state.rabbits[selected] === null ? "Your partner can finish the run." : "Swipe or choose a move, then select Lock move."
+      : "Swipe on the board, tap a nearby square or use the arrows.";
     el("hint").disabled = Boolean(state.result) || demoTimer !== null;
     el("watch-demo").hidden = !isDemo || coop;
     el("watch-demo").textContent = demoTimer === null ? "Watch demo" : "Take over";
@@ -245,8 +316,9 @@
       render();
       return;
     }
-    sending = send({ type: "plan", action: draft[selected], turn: state.turn, round });
-    if (!sending) connection = "The connection dropped. Reconnect or continue solo.";
+    const submitted = send({ type: "plan", action: draft[selected], turn: state.turn, round });
+    sending = submitted && !direct;
+    if (!submitted) connection = "The connection dropped. Reconnect or continue solo.";
     render();
     if (!state.result) focusBoard();
   }
@@ -266,6 +338,11 @@
   }
 
   function stopSocket(leave) {
+    if (direct) {
+      const oldPeer = direct.pc;
+      direct = null;
+      oldPeer.close();
+    }
     const old = socket;
     if (leave) send({ type: "leave" });
     socket = null;
@@ -375,7 +452,8 @@
       stopDemo();
       render();
     }
-    if (mode === "coop" && room) {
+    if (direct && !roomOpen()) solo();
+    if (mode === "coop" && (room || direct)) {
       el("room-panel").scrollIntoView({ block: "nearest" });
       return;
     }
@@ -401,6 +479,7 @@
     event.preventDefault();
     profileName = rules.cleanName(el("display-name").value);
     try { localStorage.setItem(nameKey, profileName); } catch {}
+    if (direct) sendDirect({ type: "rename", name: profileName });
     if (mode === "coop" && room) {
       saveSession({ ...room, snapshot: state, name: profileName });
       send({ type: "rename", name: profileName });
@@ -444,6 +523,7 @@
   el("restart").addEventListener("click", () => reset());
 
   for (const board of [el("neon-board"), el("flat-board")]) {
+    enableBoardSwipes(board, choose);
     board.addEventListener("click", (event) => {
       const cell = view.cellAt(event);
       const start = state.rabbits[selected];
@@ -466,7 +546,7 @@
   });
 
   render();
-  const saved = isDemo ? null : loadSession();
+  const saved = isDemo || el("server-room").hidden ? null : loadSession();
   if (saved) {
     room = { code: saved.code, token: saved.token, seat: saved.seat };
     if (typeof saved.name === "string") profileName = rules.cleanName(saved.name);
